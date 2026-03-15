@@ -40,9 +40,7 @@ This keeps both storage and cache synchronized.
 | Storage Type | Backend Used | Description                          |
 | ------------ | ------------ | ------------------------------------ |
 | `local`      | DynamicDB    | Stores data using dynamic properties |
-| `dynamic`    | DynamicDB    | Same as local                        |
 | `global`     | ScoreboardDB | Stores data using scoreboard         |
-| `scoreboard` | ScoreboardDB | Same as global                       |
 
 Example:
 
