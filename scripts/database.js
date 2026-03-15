@@ -1,104 +1,138 @@
-/**
-# QuickDB
-* Need Handle Priviellage
-*/
-
 import { world } from "@minecraft/server";
-
-export class QuickDB {
-    /** @type {string} */
-    static DATABASE_PREFIX = "\u0235\u0235";
-    /** @private */
-    #identifier;
-    /** @type {Record<string, any>} */
-    __cache;
-
-    constructor(id) {
-        if (typeof id !== "string" || !id.trim()) {
-            throw new Error("Invalid database ID");
-        }
-        this.#identifier = `${this.DATABASE_PREFIX}${id}${this.DATABASE_PREFIX}`;
-        this.__cache = {};
-
-        let ids = this.getIds(),
-            i = ids.length;
-        while (i--) {
-            const key = ids[i];
-            let value = world.getDynamicProperty(key);
-            value = typeof value == "string" && value.startsWith("obj") ? JSON.parse(value.slice(3)) : value;
-            this.__cache[key.slice(this.#identifier.length)] = value;
+const KEY_4NO = "⧉⧉";
+export class ScoreboardDB {
+    constructor(name) {
+        this.keyacc = '⟡⟡';
+        this.cache = {};
+        this.identifier = `${KEY_4NO}${name}${KEY_4NO}`;
+        this.obj = world.scoreboard.getObjective(this.identifier) ??
+            world.scoreboard.addObjective(this.identifier);
+        this.participantNames = {};
+        this.participants = this.obj.getParticipants();
+        let iteration = this.participants.length;
+        while (iteration--) {
+            const participantName = this.participants[iteration]?.displayName;
+            const [key, rawValue] = participantName.split(this.keyacc);
+            const value = rawValue.startsWith('num:') ? Number(rawValue.slice('num:'.length)) : rawValue.startsWith('bool:') ? Boolean(rawValue.slice('bool:'.length)) : JSON.parse(rawValue);
+            this.participantNames[key] = participantName;
+            this.cache[key] = value;
         }
     }
-
-    /** @param {string} id @returns {QuickDB} */
-    static get(id) {
-      return new QuickDB(id);
-    }
-
-   /** @returns {number} */
-    get size() {
-        return this.keys().length;
-    }
-
-    /** @returns {string[]} */
-    keys() {
-        return Object.keys(this.__cache);
-    }
-
-   /** @returns {any[]} */
-    values() {
-        return Object.values(this.__cache);
-    }
-
-   /** @returns {[string,any][]} */
-    entries() {
-        return Object.entries(this.__cache);
-    }
-
-   /** @param {string} key @param {any} value @returns {void} */
     set(key, value) {
-        if (typeof key !== "string" || !key.trim()) throw new Error("Key must be a non-empty string");
-        const val = typeof value === "object" ? "obj" + JSON.stringify(value) : value;
-        world.setDynamicProperty(this.#identifier + key, val);
-        this.__cache[key] = value;
+        if (key in this.cache && value == null)
+            this.delete(key);
+        const valueFormatting = typeof value == 'number' ? `num:${value}` : typeof value == 'boolean' ? `bool:${value}` : value;
+        const participantName = `${key}${this.keyacc}${JSON.stringify(valueFormatting)}`;
+        this.obj.setScore(participantName, 1);
+        this.participantNames[key] = participantName;
+        this.cache[key] = value;
     }
-
-  /** @param {string} key @returns {boolean} */
+    get(key) {
+        return this.cache[key];
+    }
+    has(key) {
+        return !!this.cache;
+    }
     delete(key) {
-        if (!this.has(key)) return false;
-        world.setDynamicProperty(this.#identifier + key);
-        delete this.__cache[key];
+        if (!(key in this.cache))
+            return false;
+        this.obj.removeParticipant(this.participantNames[key]);
+        delete this.participantNames[key];
+        delete this.cache[key];
         return true;
     }
-
-    /** @param {string} @returns {any} */
-    get(key) {
-        if (typeof key !== "string" || !key.trim()) throw new Error("Key must be a non-empty string");
-        return this.__cache[key];
+    keys() {
+        return Object.keys(this.cache);
     }
-
-   /** @param {string} key @returns {boolean} */
-    has(key) {
-        return key in this.__cache;
+    values() {
+        return Object.values(this.cache);
     }
-
-   /** @returns {string[]} */
-    getIds() {
-        const identifiers = world.getDynamicPropertyIds(),
-            result = [];
-        let index = identifiers.length;
-
-        while (index--) {
-            if (!identifiers[index].startsWith(this.#identifier)) continue;
-            result.push(identifiers[index]);
+    entries() {
+        return Object.entries(this.cache);
+    }
+}
+export class DynamicDB {
+    constructor(name) {
+        this.cache = {};
+        this.identifier = `${KEY_4NO}${name}${KEY_4NO}`;
+        const ids = world.getDynamicPropertyIds();
+        let i = ids.length;
+        while (i--) {
+            const id = ids[i];
+            if (!id.startsWith(this.identifier))
+                continue;
+            const raw = world.getDynamicProperty(id);
+            const key = id.slice(this.identifier.length);
+            const value = typeof raw === "string"
+                ? JSON.parse(raw)
+                : raw;
+            this.cache[key] = value;
         }
-        return result;
     }
-
-    clear() {
-        let keys = this.keys(),
-            i = keys.length;
-        while (i--) this.delete(keys[i]);
-        this.__cache = {};
+    set(key, value) {
+        const id = this.identifier + key;
+        if (key in this.cache && value == null) {
+            this.delete(key);
+            return;
+        }
+        const data = typeof value === "string" ||
+            typeof value === "number" ||
+            typeof value === "boolean"
+            ? value
+            : JSON.stringify(value);
+        world.setDynamicProperty(id, data);
+        this.cache[key] = value;
+    }
+    get(key) {
+        return this.cache[key];
+    }
+    has(key) {
+        return key in this.cache;
+    }
+    delete(key) {
+        if (!(key in this.cache))
+            return false;
+        world.setDynamicProperty(this.identifier + key, undefined);
+        delete this.cache[key];
+        return true;
+    }
+    keys() {
+        return Object.keys(this.cache);
+    }
+    values() {
+        return Object.values(this.cache);
+    }
+    entries() {
+        return Object.entries(this.cache);
+    }
+}
+DynamicDB.size = world.getDynamicPropertyTotalByteCount();
+export default class QuickDB {
+    constructor(name, storage = "local") {
+        this.db =
+            storage === "scoreboard" || storage === "global"
+                ? new ScoreboardDB(name)
+                : new DynamicDB(name);
+    }
+    set(key, value) {
+        this.db.set(key, value);
+    }
+    get(key) {
+        return this.db.get(key);
+    }
+    has(key) {
+        return this.db.has(key);
+    }
+    delete(key) {
+        return this.db.delete(key);
+    }
+    keys() {
+        return this.db.keys();
+    }
+    values() {
+        return this.db.values();
+    }
+    entries() {
+        return this.db.entries();
     }
 }
